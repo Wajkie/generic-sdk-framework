@@ -1,0 +1,22 @@
+{
+  "name": "generic-sdk-framework",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A domain-agnostic TypeScript framework for building SDKs with Entity-Service-Engine architecture, DI, plugins, logging, state, and persistence.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": ["sdk", "framework", "typescript", "dependency-injection", "event-driven"],
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}

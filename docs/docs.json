@@ -1,0 +1,1382 @@
+{
+  "meta": {
+    "title": "Generic SDK Framework",
+    "description": "A domain-agnostic TypeScript framework for building SDKs with Entity-Service-Engine architecture, DI, event-driven communication, plugins, logging, state management, and persistence.",
+    "version": "1.0.0",
+    "repo": "https://github.com/Wajkie/gamestuff"
+  },
+  "tools": [
+    {
+      "id": "BaseEngine_constructor",
+      "name": "new BaseEngine(config, container?)",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Construct your SDK engine.",
+      "description": "Pass an IEngineConfig and an optional DI ServiceContainer. Any services listed in config.services are registered immediately. Extend this class — never instantiate it directly.",
+      "inputs": [
+        { "name": "config", "type": "IEngineConfig", "required": true, "description": "Engine name, version, debug flag, and optional pre-built service array." },
+        { "name": "container", "type": "IServiceContainer", "required": false, "description": "Optional DI container. When provided, resolveService() checks it before the internal map." }
+      ],
+      "returns": { "description": "BaseEngine subclass instance.", "shape": "BaseEngine" },
+      "example": { "input": "class MySDK extends BaseEngine {\n  constructor() {\n    super({ name: 'MySDK', version: '1.0.0' });\n  }\n}", "output": "MySDK instance" }
+    },
+    {
+      "id": "BaseEngine_start",
+      "name": "engine.start()",
+      "category": "engine",
+      "requiresWrites": true,
+      "summary": "Initialise all services and start the engine.",
+      "description": "Calls initialize() on every registered service in parallel, then calls the protected onStart() hook. Emits 'engine:starting' before and 'engine:started' after. Throws if already running.",
+      "inputs": [],
+      "returns": { "description": "Resolves when all services have initialised.", "shape": "Promise<void>" },
+      "example": { "input": "await sdk.start();", "output": "Engine running" }
+    },
+    {
+      "id": "BaseEngine_stop",
+      "name": "engine.stop()",
+      "category": "engine",
+      "requiresWrites": true,
+      "summary": "Stop the engine and clean up all services.",
+      "description": "Calls cleanup() on every service in parallel, then onStop(). Emits 'engine:stopping' and 'engine:stopped'. Safe to call when already stopped (no-op).",
+      "inputs": [],
+      "returns": { "description": "Resolves when all services have cleaned up.", "shape": "Promise<void>" },
+      "example": { "input": "await sdk.stop();", "output": "Engine stopped" }
+    },
+    {
+      "id": "BaseEngine_registerService",
+      "name": "engine.registerService(serviceOrClass, ...args)",
+      "category": "engine",
+      "requiresWrites": true,
+      "summary": "Register a service instance or constructor.",
+      "description": "Accepts either a pre-built service instance or a constructor function with arguments. When the constructor extends BaseService, the engine's shared EventEmitter is injected automatically. Throws on duplicate names.",
+      "inputs": [
+        { "name": "serviceOrClass", "type": "IService | ServiceConstructor<T>", "required": true, "description": "Service instance or class constructor." },
+        { "name": "...args", "type": "unknown[]", "required": false, "description": "Constructor arguments when passing a class (name comes first for BaseService subclasses)." }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "engine.registerService(new UserService());\n// or\nengine.registerService(UserService, 'UserService');", "output": "Service registered" }
+    },
+    {
+      "id": "BaseEngine_getService",
+      "name": "engine.getService<T>(name)",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Get a registered service by name string.",
+      "description": "Returns undefined if no service with that name has been registered. Prefer getServiceByType for type-safe access.",
+      "inputs": [
+        { "name": "name", "type": "string", "required": true, "description": "The service's name property." }
+      ],
+      "returns": { "description": "The service, or undefined.", "shape": "T | undefined" },
+      "example": { "input": "const svc = engine.getService<UserService>('UserService');", "output": "UserService instance" }
+    },
+    {
+      "id": "BaseEngine_getServiceByType",
+      "name": "engine.getServiceByType<T>(ServiceClass)",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Get a service by its constructor type.",
+      "description": "Iterates registered services and returns the first instance that is an instanceof the provided class. Returns undefined if none match.",
+      "inputs": [
+        { "name": "ServiceClass", "type": "ServiceConstructor<T>", "required": true, "description": "The service constructor to match against." }
+      ],
+      "returns": { "description": "The matching service, or undefined.", "shape": "T | undefined" },
+      "example": { "input": "const svc = engine.getServiceByType(UserService)!;", "output": "UserService instance" }
+    },
+    {
+      "id": "BaseEngine_resolveService",
+      "name": "engine.resolveService<T>(name)",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Resolve a service via the DI container, falling back to the internal registry.",
+      "description": "When a ServiceContainer was passed to the constructor, checks it first. Falls back to the internal services Map. Use this when you want DI-aware resolution.",
+      "inputs": [
+        { "name": "name", "type": "string", "required": true, "description": "Service token name." }
+      ],
+      "returns": { "description": "The service or undefined.", "shape": "T | undefined" },
+      "example": { "input": "const svc = engine.resolveService<ILogger>('Logger');", "output": "ILogger instance" }
+    },
+    {
+      "id": "BaseEngine_getEventEmitter",
+      "name": "engine.getEventEmitter()",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Return the shared EventEmitter bus.",
+      "description": "All services share this emitter. Subscribe here to listen for events from any service in the engine.",
+      "inputs": [],
+      "returns": { "description": "The engine-wide EventEmitter.", "shape": "EventEmitter" },
+      "example": { "input": "engine.getEventEmitter().on('user:created', handler);", "output": "EventEmitter" }
+    },
+    {
+      "id": "BaseEngine_getConfig",
+      "name": "engine.getConfig()",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Return a shallow copy of the engine configuration.",
+      "description": "Returns a copy so callers cannot mutate the live config.",
+      "inputs": [],
+      "returns": { "description": "Engine config copy.", "shape": "IEngineConfig" },
+      "example": { "input": "const { name, version } = engine.getConfig();", "output": "{ name: 'MySDK', version: '1.0.0' }" }
+    },
+    {
+      "id": "BaseEngine_getState",
+      "name": "engine.getState()",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Return a snapshot of current engine state.",
+      "description": "Includes isInitialized flag, the services Map, and an entities Map. Override in your subclass to add domain-specific state.",
+      "inputs": [],
+      "returns": { "description": "State snapshot.", "shape": "ISDKState" },
+      "example": { "input": "const { isInitialized, services } = engine.getState();", "output": "ISDKState snapshot" }
+    },
+    {
+      "id": "BaseEngine_isEngineRunning",
+      "name": "engine.isEngineRunning()",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Check whether the engine has been started.",
+      "description": "Returns true after start() resolves and before stop() is called.",
+      "inputs": [],
+      "returns": { "description": "Running state.", "shape": "boolean" },
+      "example": { "input": "if (engine.isEngineRunning()) { ... }", "output": "true | false" }
+    },
+    {
+      "id": "BaseEngine_onStart",
+      "name": "engine.onStart() [protected override]",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Engine-specific startup hook.",
+      "description": "Override this in your subclass for any setup that must happen after all services are initialised. Called by start() before it sets isRunning = true.",
+      "inputs": [],
+      "returns": { "description": "Awaited before engine is marked running.", "shape": "Promise<void>" },
+      "example": { "input": "protected async onStart() {\n  console.log('SDK ready');\n}", "output": "void" }
+    },
+    {
+      "id": "BaseEngine_onStop",
+      "name": "engine.onStop() [protected override]",
+      "category": "engine",
+      "requiresWrites": false,
+      "summary": "Engine-specific shutdown hook.",
+      "description": "Override this in your subclass for any teardown after services are cleaned up.",
+      "inputs": [],
+      "returns": { "description": "Awaited before engine is marked stopped.", "shape": "Promise<void>" },
+      "example": { "input": "protected async onStop() {\n  console.log('SDK shut down');\n}", "output": "void" }
+    },
+    {
+      "id": "BaseService_constructor",
+      "name": "new BaseService(name, events?)",
+      "category": "service",
+      "requiresWrites": false,
+      "summary": "Create a named service.",
+      "description": "If registered with BaseEngine.registerService(), the engine's shared EventEmitter replaces the one created here, so all services share a single bus. Pass your own EventEmitter only when using the service standalone.",
+      "inputs": [
+        { "name": "name", "type": "string", "required": true, "description": "Unique name used to look up this service." },
+        { "name": "events", "type": "EventEmitter", "required": false, "description": "Optional shared emitter. The engine injects this automatically." }
+      ],
+      "returns": { "description": "BaseService subclass instance.", "shape": "BaseService" },
+      "example": { "input": "class UserService extends BaseService {\n  constructor() { super('UserService'); }\n}", "output": "UserService instance" }
+    },
+    {
+      "id": "BaseService_initialize",
+      "name": "service.initialize()",
+      "category": "service",
+      "requiresWrites": true,
+      "summary": "Initialise the service (idempotent).",
+      "description": "Calls the protected onInitialize() hook, sets isInitialized = true, then emits 'service:initialized'. Calling again while already initialised is a no-op. Called automatically by BaseEngine.start().",
+      "inputs": [],
+      "returns": { "description": "Resolves after initialization.", "shape": "Promise<void>" },
+      "example": { "input": "await service.initialize();", "output": "void" }
+    },
+    {
+      "id": "BaseService_cleanup",
+      "name": "service.cleanup()",
+      "category": "service",
+      "requiresWrites": true,
+      "summary": "Clean up the service (idempotent).",
+      "description": "Calls the protected onCleanup() hook, sets isInitialized = false, then emits 'service:cleaned'. No-op if not initialised. Called automatically by BaseEngine.stop().",
+      "inputs": [],
+      "returns": { "description": "Resolves after cleanup.", "shape": "Promise<void>" },
+      "example": { "input": "await service.cleanup();", "output": "void" }
+    },
+    {
+      "id": "BaseService_isReady",
+      "name": "service.isReady()",
+      "category": "service",
+      "requiresWrites": false,
+      "summary": "Check if the service is initialised.",
+      "description": "Returns true after initialize() and before cleanup().",
+      "inputs": [],
+      "returns": { "description": "Initialisation state.", "shape": "boolean" },
+      "example": { "input": "if (!service.isReady()) throw new Error('not ready');", "output": "true | false" }
+    },
+    {
+      "id": "BaseService_emitEvent",
+      "name": "service.emitEvent(eventType, data?) [protected]",
+      "category": "service",
+      "requiresWrites": true,
+      "summary": "Emit a typed event from within a service method.",
+      "description": "Delegates to the shared EventEmitter.emit(), automatically setting the source to this service's name. Use this instead of accessing this.events directly.",
+      "inputs": [
+        { "name": "eventType", "type": "string", "required": true, "description": "Event name string, e.g. 'user:created'." },
+        { "name": "data", "type": "TData", "required": false, "description": "Typed payload. Consumer defines TData." }
+      ],
+      "returns": { "description": "Resolves after all listeners run.", "shape": "Promise<void>" },
+      "example": { "input": "await this.emitEvent<{ user: User }>('user:created', { user });", "output": "void" }
+    },
+    {
+      "id": "BaseService_validateReady",
+      "name": "service.validateReady() [protected]",
+      "category": "service",
+      "requiresWrites": false,
+      "summary": "Throw if the service is not initialised.",
+      "description": "Call this at the start of any public service method to guard against use before initialization.",
+      "inputs": [],
+      "returns": { "description": "void — throws SDKError if not ready.", "shape": "void" },
+      "example": { "input": "async createUser(name: string) {\n  this.validateReady();\n  // ...\n}", "output": "void or throws" }
+    },
+    {
+      "id": "BaseService_onInitialize",
+      "name": "service.onInitialize() [protected override]",
+      "category": "service",
+      "requiresWrites": false,
+      "summary": "Service-specific initialization hook.",
+      "description": "Override to set up database connections, load initial data, or wire up event listeners. Called by initialize() before the service is marked ready.",
+      "inputs": [],
+      "returns": { "description": "Awaited during initialize().", "shape": "Promise<void>" },
+      "example": { "input": "protected async onInitialize() {\n  this.cache = await loadCache();\n}", "output": "void" }
+    },
+    {
+      "id": "BaseService_onCleanup",
+      "name": "service.onCleanup() [protected override]",
+      "category": "service",
+      "requiresWrites": false,
+      "summary": "Service-specific cleanup hook.",
+      "description": "Override to close connections, flush buffers, or remove event listeners. Called by cleanup() before the service is marked not-ready.",
+      "inputs": [],
+      "returns": { "description": "Awaited during cleanup().", "shape": "Promise<void>" },
+      "example": { "input": "protected async onCleanup() {\n  await this.connection.close();\n}", "output": "void" }
+    },
+    {
+      "id": "BaseEntity_constructor",
+      "name": "new BaseEntity(id?)",
+      "category": "entity",
+      "requiresWrites": false,
+      "summary": "Create a domain entity with auto-generated or supplied ID.",
+      "description": "Sets id, createdAt, and updatedAt. The generated ID format is {classname}_{timestamp}_{random9}. Extend this and implement clone().",
+      "inputs": [
+        { "name": "id", "type": "string", "required": false, "description": "Supply an existing ID when hydrating from storage. Omit to auto-generate." }
+      ],
+      "returns": { "description": "BaseEntity subclass instance.", "shape": "BaseEntity" },
+      "example": { "input": "class User extends BaseEntity {\n  constructor(public name: string, id?: string) {\n    super(id);\n  }\n  clone(updates?) { return Object.assign(new User(this.name, this.id), updates); }\n}", "output": "User instance" }
+    },
+    {
+      "id": "BaseEntity_validate",
+      "name": "entity.validate()",
+      "category": "entity",
+      "requiresWrites": false,
+      "summary": "Validate entity state.",
+      "description": "Base implementation checks that id, createdAt, and updatedAt are all defined. Override to add domain-specific validation rules.",
+      "inputs": [],
+      "returns": { "description": "true if valid.", "shape": "boolean" },
+      "example": { "input": "if (!user.validate()) throw new ValidationError('invalid');", "output": "true | false" }
+    },
+    {
+      "id": "BaseEntity_toJSON",
+      "name": "entity.toJSON()",
+      "category": "entity",
+      "requiresWrites": false,
+      "summary": "Serialize the entity to a plain object.",
+      "description": "Includes id, createdAt (ISO string), updatedAt (ISO string), plus any additional enumerable fields returned by getSerializableFields(). Override getSerializableFields() to control which fields are included.",
+      "inputs": [],
+      "returns": { "description": "Plain object representation.", "shape": "Record<string, unknown>" },
+      "example": { "input": "const data = user.toJSON();\n// { id: '...', createdAt: '...', name: 'Alice' }", "output": "Plain object" }
+    },
+    {
+      "id": "BaseEntity_fromJSON",
+      "name": "BaseEntity.fromJSON(data) [static]",
+      "category": "entity",
+      "requiresWrites": false,
+      "summary": "Hydrate an entity from a plain object.",
+      "description": "Generic implementation that copies all fields from data onto a new instance. Override in subclasses for constructor-specific hydration.",
+      "inputs": [
+        { "name": "data", "type": "Record<string, unknown>", "required": true, "description": "Serialized entity data (e.g. from toJSON())." }
+      ],
+      "returns": { "description": "Entity instance.", "shape": "T extends BaseEntity" },
+      "example": { "input": "const user = User.fromJSON(savedData);", "output": "User instance" }
+    },
+    {
+      "id": "BaseEntity_clone",
+      "name": "entity.clone(updates?) [abstract]",
+      "category": "entity",
+      "requiresWrites": false,
+      "summary": "Return a copy of this entity with optional field overrides.",
+      "description": "Must be implemented by each subclass. The pattern is: create a new instance with the same id, then apply updates via Object.assign.",
+      "inputs": [
+        { "name": "updates", "type": "Partial<this>", "required": false, "description": "Fields to override in the clone." }
+      ],
+      "returns": { "description": "New entity instance of the same type.", "shape": "this" },
+      "example": { "input": "clone(updates?) {\n  return Object.assign(new User(this.name, this.id), updates);\n}", "output": "New User" }
+    },
+    {
+      "id": "EventEmitter_on",
+      "name": "emitter.on<TData>(eventType, listener)",
+      "category": "events",
+      "requiresWrites": false,
+      "summary": "Subscribe to an event.",
+      "description": "Returns an unsubscribe function. The listener receives an IEvent<TData> wrapping your typed payload. Keep a reference to the returned function if you need to unsubscribe later.",
+      "inputs": [
+        { "name": "eventType", "type": "string", "required": true, "description": "Event name to subscribe to." },
+        { "name": "listener", "type": "EventListener<TData>", "required": true, "description": "Callback receiving IEvent<TData>." }
+      ],
+      "returns": { "description": "Unsubscribe function — call it to remove the listener.", "shape": "() => void" },
+      "example": { "input": "const off = emitter.on<{ user: User }>('user:created', e => console.log(e.data));", "output": "() => void" }
+    },
+    {
+      "id": "EventEmitter_once",
+      "name": "emitter.once<TData>(eventType, listener)",
+      "category": "events",
+      "requiresWrites": false,
+      "summary": "Subscribe to the next single occurrence of an event.",
+      "description": "The listener is automatically removed after the first call.",
+      "inputs": [
+        { "name": "eventType", "type": "string", "required": true, "description": "Event name." },
+        { "name": "listener", "type": "EventListener<TData>", "required": true, "description": "One-time callback." }
+      ],
+      "returns": { "description": "Unsubscribe function to cancel before firing.", "shape": "() => void" },
+      "example": { "input": "emitter.once('engine:started', () => console.log('ready'));", "output": "() => void" }
+    },
+    {
+      "id": "EventEmitter_off",
+      "name": "emitter.off(eventType, listener)",
+      "category": "events",
+      "requiresWrites": false,
+      "summary": "Remove a specific listener.",
+      "description": "Removes the listener from both regular and once listener sets for the given event type.",
+      "inputs": [
+        { "name": "eventType", "type": "string", "required": true, "description": "Event name." },
+        { "name": "listener", "type": "EventListener<TData>", "required": true, "description": "The exact function reference to remove." }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "emitter.off('user:created', myHandler);", "output": "void" }
+    },
+    {
+      "id": "EventEmitter_emit",
+      "name": "emitter.emit<TData>(eventType, data?, source?)",
+      "category": "events",
+      "requiresWrites": true,
+      "summary": "Emit an event to all listeners.",
+      "description": "Runs regular listeners and one-time listeners. Listeners that return Promises are all awaited. Exceptions in one listener do not prevent others from running.",
+      "inputs": [
+        { "name": "eventType", "type": "string", "required": true, "description": "Event name." },
+        { "name": "data", "type": "TData", "required": false, "description": "Typed payload." },
+        { "name": "source", "type": "string", "required": false, "description": "Origin service name. Set automatically by BaseService.emitEvent()." }
+      ],
+      "returns": { "description": "Resolves after all listeners complete.", "shape": "Promise<void>" },
+      "example": { "input": "await emitter.emit<{ id: string }>('user:deleted', { id: user.id });", "output": "void" }
+    },
+    {
+      "id": "EventEmitter_removeAllListeners",
+      "name": "emitter.removeAllListeners(eventType?)",
+      "category": "events",
+      "requiresWrites": false,
+      "summary": "Remove all listeners for one event type, or every listener.",
+      "description": "Pass an event type to clear only that event. Omit to clear everything.",
+      "inputs": [
+        { "name": "eventType", "type": "string", "required": false, "description": "Specific event to clear. Omit to clear all." }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "emitter.removeAllListeners('user:created');\n// or\nemitter.removeAllListeners();", "output": "void" }
+    },
+    {
+      "id": "EventEmitter_listenerCount",
+      "name": "emitter.listenerCount(eventType)",
+      "category": "events",
+      "requiresWrites": false,
+      "summary": "Return the number of listeners for an event.",
+      "description": "Counts both regular and once listeners.",
+      "inputs": [
+        { "name": "eventType", "type": "string", "required": true, "description": "Event name." }
+      ],
+      "returns": { "description": "Total listener count.", "shape": "number" },
+      "example": { "input": "const n = emitter.listenerCount('user:created');", "output": "3" }
+    },
+    {
+      "id": "CRUDService_create",
+      "name": "service.create<TResult>(data, options?)",
+      "category": "crud",
+      "requiresWrites": true,
+      "summary": "Create and store a new entity.",
+      "description": "Calls buildEntity(data) (which you implement), optionally validates via validateEntity(), stores the result, and emits 'entity:created'. Use options.validate = false to skip validation.",
+      "inputs": [
+        { "name": "data", "type": "TCreateData", "required": true, "description": "Raw creation data — shape defined by your subclass." },
+        { "name": "options.validate", "type": "boolean", "required": false, "description": "Set false to bypass validateEntity(). Default: true." }
+      ],
+      "returns": { "description": "The newly created entity.", "shape": "Promise<TResult>" },
+      "example": { "input": "const user = await userService.create({ name: 'Alice', email: 'alice@example.com' });", "output": "User entity" }
+    },
+    {
+      "id": "CRUDService_findById",
+      "name": "service.findById<TResult>(id, options?)",
+      "category": "crud",
+      "requiresWrites": false,
+      "summary": "Find an entity by ID.",
+      "description": "Returns null when not found, or throws if options.throwIfNotFound is true.",
+      "inputs": [
+        { "name": "id", "type": "string", "required": true, "description": "Entity ID to look up." },
+        { "name": "options.throwIfNotFound", "type": "boolean", "required": false, "description": "Throw NotFoundError instead of returning null." }
+      ],
+      "returns": { "description": "The entity or null.", "shape": "Promise<TResult | null>" },
+      "example": { "input": "const user = await userService.findById('user_123', { throwIfNotFound: true });", "output": "User entity" }
+    },
+    {
+      "id": "CRUDService_findMany",
+      "name": "service.findMany<TResult>(query?, options?)",
+      "category": "crud",
+      "requiresWrites": false,
+      "summary": "Query, sort, and paginate entities.",
+      "description": "Filtering is delegated to the overridable applyQuery() hook. Sorting and pagination are handled by the base class. Extend applyQuery() to implement your domain's filter logic.",
+      "inputs": [
+        { "name": "query", "type": "TQuery", "required": false, "description": "Filter criteria — shape defined by your subclass." },
+        { "name": "options.orderBy", "type": "keyof TEntity", "required": false, "description": "Field to sort by." },
+        { "name": "options.orderDirection", "type": "'asc' | 'desc'", "required": false, "description": "Sort direction. Default 'asc'." },
+        { "name": "options.limit", "type": "number", "required": false, "description": "Max results." },
+        { "name": "options.offset", "type": "number", "required": false, "description": "Number of results to skip." }
+      ],
+      "returns": { "description": "Matching entities array.", "shape": "Promise<TResult[]>" },
+      "example": { "input": "const users = await userService.findMany(\n  { status: 'active' },\n  { orderBy: 'createdAt', limit: 20 }\n);", "output": "User[]" }
+    },
+    {
+      "id": "CRUDService_update",
+      "name": "service.update<TResult>(id, updates, options?)",
+      "category": "crud",
+      "requiresWrites": true,
+      "summary": "Update an entity by ID.",
+      "description": "Delegates the merge to the overridable applyUpdates() hook (default: shallow merge). Optionally validates and emits 'entity:updated'. Set options.upsert = true to create when not found.",
+      "inputs": [
+        { "name": "id", "type": "string", "required": true, "description": "Entity ID." },
+        { "name": "updates", "type": "TUpdateData", "required": true, "description": "Fields to update." },
+        { "name": "options.upsert", "type": "boolean", "required": false, "description": "Create if not found." },
+        { "name": "options.validate", "type": "boolean", "required": false, "description": "Skip validation when false." }
+      ],
+      "returns": { "description": "The updated entity.", "shape": "Promise<TResult>" },
+      "example": { "input": "const updated = await userService.update('user_123', { name: 'Bob' });", "output": "Updated User" }
+    },
+    {
+      "id": "CRUDService_delete",
+      "name": "service.delete(id, options?)",
+      "category": "crud",
+      "requiresWrites": true,
+      "summary": "Delete an entity by ID.",
+      "description": "Returns false gracefully when the entity does not exist. Supports soft delete (options.soft = true, implement applySoftDelete) and cascade delete (options.cascade = true, implement handleCascadeDelete). Emits 'entity:deleted'.",
+      "inputs": [
+        { "name": "id", "type": "string", "required": true, "description": "Entity ID." },
+        { "name": "options.soft", "type": "boolean", "required": false, "description": "Mark deleted rather than remove." },
+        { "name": "options.cascade", "type": "boolean", "required": false, "description": "Trigger cascade deletion logic." }
+      ],
+      "returns": { "description": "true if deleted, false if not found.", "shape": "Promise<boolean>" },
+      "example": { "input": "const deleted = await userService.delete('user_123');", "output": "true" }
+    },
+    {
+      "id": "CRUDService_buildEntity",
+      "name": "service.buildEntity(data) [abstract protected]",
+      "category": "crud",
+      "requiresWrites": false,
+      "summary": "Construct a TEntity from creation data.",
+      "description": "The only abstract method in CRUDService. Implement it to instantiate your domain entity, assign IDs, and set defaults.",
+      "inputs": [
+        { "name": "data", "type": "TCreateData", "required": true, "description": "Raw data passed to create()." }
+      ],
+      "returns": { "description": "The new entity instance.", "shape": "TEntity | Promise<TEntity>" },
+      "example": { "input": "protected buildEntity(data: CreateUserData): User {\n  return new User(data.name, data.email);\n}", "output": "User entity" }
+    },
+    {
+      "id": "ServiceContainer_register",
+      "name": "container.register<T>(token, implementation, lifetime?)",
+      "category": "di",
+      "requiresWrites": true,
+      "summary": "Register a service class or factory with the DI container.",
+      "description": "Lifetime controls how instances are shared: 'singleton' (one per container), 'scoped' (one per scope), 'transient' (new each resolve). Dependencies are extracted from @Inject metadata automatically.",
+      "inputs": [
+        { "name": "token", "type": "string | symbol", "required": true, "description": "Unique identifier for this service." },
+        { "name": "implementation", "type": "ServiceConstructor<T> | ServiceFactory<T>", "required": true, "description": "Class constructor or factory function (container) => T." },
+        { "name": "lifetime", "type": "'singleton' | 'scoped' | 'transient'", "required": false, "description": "Default: 'singleton'." }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "container.register('Logger', LoggerFactory, 'singleton');", "output": "void" }
+    },
+    {
+      "id": "ServiceContainer_registerInstance",
+      "name": "container.registerInstance<T>(token, instance)",
+      "category": "di",
+      "requiresWrites": true,
+      "summary": "Register a pre-built singleton instance.",
+      "description": "Useful for registering external objects (e.g. a database connection) that you construct outside the container.",
+      "inputs": [
+        { "name": "token", "type": "string | symbol", "required": true, "description": "Service token." },
+        { "name": "instance", "type": "T", "required": true, "description": "The existing instance to register." }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "container.registerInstance('DB', existingDbConnection);", "output": "void" }
+    },
+    {
+      "id": "ServiceContainer_resolve",
+      "name": "container.resolve<T>(token)",
+      "category": "di",
+      "requiresWrites": false,
+      "summary": "Synchronously resolve a service from the container.",
+      "description": "Resolves dependencies recursively. Throws if the token is not registered or if a dependency is missing. Use resolveAsync<T>() if any factory returns a Promise.",
+      "inputs": [
+        { "name": "token", "type": "string | symbol", "required": true, "description": "Service token to resolve." }
+      ],
+      "returns": { "description": "The resolved service instance.", "shape": "T" },
+      "example": { "input": "const logger = container.resolve<ILogger>('Logger');", "output": "ILogger instance" }
+    },
+    {
+      "id": "ServiceContainer_resolveAsync",
+      "name": "container.resolveAsync<T>(token)",
+      "category": "di",
+      "requiresWrites": false,
+      "summary": "Asynchronously resolve a service.",
+      "description": "Same as resolve() but awaits factories that return Promises. Use when any service in the dependency chain has an async factory.",
+      "inputs": [
+        { "name": "token", "type": "string | symbol", "required": true, "description": "Service token." }
+      ],
+      "returns": { "description": "Resolves to the service instance.", "shape": "Promise<T>" },
+      "example": { "input": "const repo = await container.resolveAsync<IUserRepository>('UserRepo');", "output": "IUserRepository" }
+    },
+    {
+      "id": "ServiceContainer_has",
+      "name": "container.has(token)",
+      "category": "di",
+      "requiresWrites": false,
+      "summary": "Check if a token is registered.",
+      "description": "Also checks parent containers for scoped containers.",
+      "inputs": [
+        { "name": "token", "type": "string | symbol", "required": true, "description": "Token to check." }
+      ],
+      "returns": { "description": "true if registered.", "shape": "boolean" },
+      "example": { "input": "if (container.has('Logger')) { ... }", "output": "true | false" }
+    },
+    {
+      "id": "ServiceContainer_createScope",
+      "name": "container.createScope()",
+      "category": "di",
+      "requiresWrites": false,
+      "summary": "Create a child scoped container.",
+      "description": "Scoped containers share singleton instances from the parent but maintain their own scoped instances. Use per-request or per-session to isolate scoped lifetimes.",
+      "inputs": [],
+      "returns": { "description": "A new child ServiceContainer.", "shape": "IServiceContainer" },
+      "example": { "input": "const requestScope = container.createScope();\nconst svc = requestScope.resolve<IRequestService>('RequestService');", "output": "IServiceContainer" }
+    },
+    {
+      "id": "ServiceContainer_dispose",
+      "name": "container.dispose()",
+      "category": "di",
+      "requiresWrites": true,
+      "summary": "Dispose the container and all its instances.",
+      "description": "Calls dispose() on every singleton and scoped instance that exposes that method, then clears all maps. The container cannot be used after this.",
+      "inputs": [],
+      "returns": { "description": "Resolves after all instances are disposed.", "shape": "Promise<void>" },
+      "example": { "input": "await container.dispose();", "output": "void" }
+    },
+    {
+      "id": "Injectable_decorator",
+      "name": "@Injectable(token?)",
+      "category": "di",
+      "requiresWrites": false,
+      "summary": "Mark a class as injectable and associate it with a DI token.",
+      "description": "Stores 'service:token' and 'service:injectable' metadata on the class. Requires reflect-metadata or the bundled polyfill. If token is omitted, the class name is used.",
+      "inputs": [
+        { "name": "token", "type": "string | symbol", "required": false, "description": "Custom token. Defaults to constructor.name." }
+      ],
+      "returns": { "description": "Class decorator.", "shape": "ClassDecorator" },
+      "example": { "input": "@Injectable('UserService')\nclass UserService { ... }", "output": "Decorated class" }
+    },
+    {
+      "id": "Inject_decorator",
+      "name": "@Inject(token)",
+      "category": "di",
+      "requiresWrites": false,
+      "summary": "Inject a specific DI token into a constructor parameter.",
+      "description": "Stores token mapping for the parameter index in 'service:inject' metadata. The container reads this metadata during resolution to resolve dependencies by token.",
+      "inputs": [
+        { "name": "token", "type": "string | symbol", "required": true, "description": "DI token to inject at this parameter position." }
+      ],
+      "returns": { "description": "Parameter decorator.", "shape": "ParameterDecorator" },
+      "example": { "input": "@Injectable('UserService')\nclass UserService {\n  constructor(\n    @Inject(SERVICE_TOKENS.Logger) private logger: ILogger\n  ) {}\n}", "output": "Decorated constructor" }
+    },
+    {
+      "id": "PluginManager_register",
+      "name": "manager.register(plugin)",
+      "category": "plugins",
+      "requiresWrites": true,
+      "summary": "Register a plugin.",
+      "description": "Validates that required dependencies are already registered, creates the plugin's IPluginContext, and stores the descriptor. Throws if a plugin with the same name is already registered. Does not start the plugin.",
+      "inputs": [
+        { "name": "plugin", "type": "IPlugin", "required": true, "description": "Plugin object with a metadata.name and metadata.version." }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "manager.register(new AnalyticsPlugin());", "output": "void" }
+    },
+    {
+      "id": "PluginManager_registerFromModule",
+      "name": "manager.registerFromModule(moduleId)",
+      "category": "plugins",
+      "requiresWrites": true,
+      "summary": "Dynamically import and register a plugin.",
+      "description": "Uses dynamic import() to load the module, then looks for module.default, module.plugin, or the module itself. Validates it implements IPlugin before registering.",
+      "inputs": [
+        { "name": "moduleId", "type": "string", "required": true, "description": "Module path or package name to import." }
+      ],
+      "returns": { "description": "Resolves after registration.", "shape": "Promise<void>" },
+      "example": { "input": "await manager.registerFromModule('./plugins/analytics.js');", "output": "void" }
+    },
+    {
+      "id": "PluginManager_unregister",
+      "name": "manager.unregister(pluginName)",
+      "category": "plugins",
+      "requiresWrites": true,
+      "summary": "Stop and remove a plugin.",
+      "description": "Stops the plugin first if it is running. Throws if other registered plugins depend on it.",
+      "inputs": [
+        { "name": "pluginName", "type": "string", "required": true, "description": "The plugin's metadata.name." }
+      ],
+      "returns": { "description": "Resolves after removal.", "shape": "Promise<void>" },
+      "example": { "input": "await manager.unregister('analytics');", "output": "void" }
+    },
+    {
+      "id": "PluginManager_start",
+      "name": "manager.start(name?)",
+      "category": "plugins",
+      "requiresWrites": true,
+      "summary": "Start one or all plugins.",
+      "description": "When name is provided, starts that plugin (and its dependencies in order). When omitted, starts all plugins in topological dependency order. Each plugin progresses through initialize → configure → start phases with surrounding hooks.",
+      "inputs": [
+        { "name": "name", "type": "string", "required": false, "description": "Plugin name to start. Omit to start all." }
+      ],
+      "returns": { "description": "Resolves after plugins are started.", "shape": "Promise<void>" },
+      "example": { "input": "await manager.start();\n// or\nawait manager.start('analytics');", "output": "void" }
+    },
+    {
+      "id": "PluginManager_stop",
+      "name": "manager.stop(name?)",
+      "category": "plugins",
+      "requiresWrites": true,
+      "summary": "Stop one or all plugins.",
+      "description": "When name is provided, stops that plugin. When omitted, stops all in reverse dependency order.",
+      "inputs": [
+        { "name": "name", "type": "string", "required": false, "description": "Plugin name. Omit for all." }
+      ],
+      "returns": { "description": "Resolves after plugins are stopped.", "shape": "Promise<void>" },
+      "example": { "input": "await manager.stop();", "output": "void" }
+    },
+    {
+      "id": "PluginManager_executeHook",
+      "name": "manager.executeHook<T>(hook, ...args)",
+      "category": "plugins",
+      "requiresWrites": false,
+      "summary": "Broadcast a lifecycle hook to all started plugins.",
+      "description": "Runs the named hook on every plugin that is currently in Started state. Collects non-void return values. Use this to implement cross-cutting concerns (e.g. 'before:configure' to let plugins transform config).",
+      "inputs": [
+        { "name": "hook", "type": "keyof IPluginHooks", "required": true, "description": "Hook name, e.g. 'before:start', 'after:stop'." },
+        { "name": "...args", "type": "unknown[]", "required": false, "description": "Arguments forwarded to each hook handler." }
+      ],
+      "returns": { "description": "Array of non-void return values from all hooks.", "shape": "Promise<T[]>" },
+      "example": { "input": "const configs = await manager.executeHook<Record<string,unknown>>('before:configure', baseConfig);", "output": "T[]" }
+    },
+    {
+      "id": "PluginManager_dispose",
+      "name": "manager.dispose()",
+      "category": "plugins",
+      "requiresWrites": true,
+      "summary": "Stop all plugins, call destroy(), and clear the registry.",
+      "description": "Calls stop() on all running plugins in reverse dependency order, then destroy() on each. The manager cannot be used after this.",
+      "inputs": [],
+      "returns": { "description": "Resolves after all plugins are torn down.", "shape": "Promise<void>" },
+      "example": { "input": "await manager.dispose();", "output": "void" }
+    },
+    {
+      "id": "Plugin_decorator",
+      "name": "@Plugin(metadata)",
+      "category": "plugins",
+      "requiresWrites": false,
+      "summary": "Attach IPluginMetadata to a plugin class.",
+      "description": "Wraps the constructor with a factory that injects the metadata object. name and version default to constructor name and '1.0.0' if not provided.",
+      "inputs": [
+        { "name": "metadata", "type": "Partial<IPluginMetadata>", "required": true, "description": "name, version, author, description, dependencies, tags." }
+      ],
+      "returns": { "description": "Class decorator.", "shape": "ClassDecorator" },
+      "example": { "input": "@Plugin({ name: 'analytics', version: '2.0.0', dependencies: ['logging'] })\nclass AnalyticsPlugin implements IPlugin { ... }", "output": "Decorated class" }
+    },
+    {
+      "id": "PluginHelpers_createSimplePlugin",
+      "name": "PluginHelpers.createSimplePlugin(metadata, handlers)",
+      "category": "plugins",
+      "requiresWrites": false,
+      "summary": "Create a lightweight plugin without a class.",
+      "description": "Composes a metadata object with the provided lifecycle handler functions. Useful for small plugins that don't warrant a full class.",
+      "inputs": [
+        { "name": "metadata", "type": "IPluginMetadata", "required": true, "description": "name, version, etc." },
+        { "name": "handlers", "type": "Partial<Pick<IPlugin, 'initialize' | 'configure' | 'start' | 'stop' | 'destroy'>>", "required": true, "description": "Lifecycle method implementations." }
+      ],
+      "returns": { "description": "IPlugin object.", "shape": "IPlugin" },
+      "example": { "input": "const plugin = PluginHelpers.createSimplePlugin(\n  { name: 'tracker', version: '1.0.0' },\n  { start: async (ctx) => ctx.log.info('started') }\n);", "output": "IPlugin" }
+    },
+    {
+      "id": "Logger_methods",
+      "name": "logger.trace/debug/info/warn/error/fatal(message, meta?)",
+      "category": "logging",
+      "requiresWrites": false,
+      "summary": "Log at a specific level.",
+      "description": "Only logs when the message level >= the configured minimum level. Each method accepts an optional metadata object. error() and fatal() also accept an Error instance as the second argument.",
+      "inputs": [
+        { "name": "message", "type": "string", "required": true, "description": "Log message." },
+        { "name": "meta", "type": "Record<string, unknown> | Error", "required": false, "description": "Structured metadata or Error object." }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "logger.info('User created', { userId: user.id });\nlogger.error('Save failed', new Error('disk full'));", "output": "void" }
+    },
+    {
+      "id": "Logger_child",
+      "name": "logger.child(context, persistentMeta?)",
+      "category": "logging",
+      "requiresWrites": false,
+      "summary": "Create a child logger with additional context.",
+      "description": "The child shares transports and min level with the parent. Its context is appended as 'parent:child'. Persistent metadata is merged into every entry the child logs.",
+      "inputs": [
+        { "name": "context", "type": "string", "required": true, "description": "Context label appended to parent context." },
+        { "name": "persistentMeta", "type": "Record<string, unknown>", "required": false, "description": "Metadata included in every log entry." }
+      ],
+      "returns": { "description": "Child ILogger.", "shape": "ILogger" },
+      "example": { "input": "const reqLogger = logger.child('request', { requestId: '123' });", "output": "ILogger" }
+    },
+    {
+      "id": "Logger_addTransport",
+      "name": "logger.addTransport(transport)",
+      "category": "logging",
+      "requiresWrites": false,
+      "summary": "Add a log transport.",
+      "description": "Transports receive every ILogEntry that passes the min level filter. Built-in transports: ConsoleTransport, FileTransport. Implement ILogTransport for custom destinations.",
+      "inputs": [
+        { "name": "transport", "type": "ILogTransport", "required": true, "description": "Transport to add." }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "logger.addTransport(new ConsoleTransport(new SimpleFormatter()));", "output": "void" }
+    },
+    {
+      "id": "Logger_setMinLevel",
+      "name": "logger.setMinLevel(level)",
+      "category": "logging",
+      "requiresWrites": false,
+      "summary": "Set the minimum log level.",
+      "description": "Entries below this level are silently discarded. Level order: trace < debug < info < warn < error < fatal.",
+      "inputs": [
+        { "name": "level", "type": "LogLevel", "required": true, "description": "'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'" }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "logger.setMinLevel('warn');", "output": "void" }
+    },
+    {
+      "id": "LoggerFactory_getInstance",
+      "name": "LoggerFactory.getInstance()",
+      "category": "logging",
+      "requiresWrites": false,
+      "summary": "Return the global LoggerFactory singleton.",
+      "description": "Use this to get a shared, pre-configured factory across your SDK.",
+      "inputs": [],
+      "returns": { "description": "The singleton LoggerFactory.", "shape": "LoggerFactory" },
+      "example": { "input": "const factory = LoggerFactory.getInstance();", "output": "LoggerFactory" }
+    },
+    {
+      "id": "LoggerFactory_configure",
+      "name": "factory.configure(options)",
+      "category": "logging",
+      "requiresWrites": false,
+      "summary": "Set default transports and minimum level for all created loggers.",
+      "description": "Call once at startup before creating any loggers. Subsequent calls override previous configuration.",
+      "inputs": [
+        { "name": "options.level", "type": "LogLevel", "required": false, "description": "Global min level." },
+        { "name": "options.transports", "type": "ILogTransport[]", "required": false, "description": "Transports shared by all loggers." }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "LoggerFactory.getInstance().configure({\n  level: 'debug',\n  transports: [new ConsoleTransport(new JsonFormatter())]\n});", "output": "void" }
+    },
+    {
+      "id": "LoggerFactory_createLogger",
+      "name": "factory.createLogger(context?, meta?)",
+      "category": "logging",
+      "requiresWrites": false,
+      "summary": "Create a logger with the factory's default settings.",
+      "description": "Returns a new Logger configured with the factory's transports and min level.",
+      "inputs": [
+        { "name": "context", "type": "string", "required": false, "description": "Context label for this logger." },
+        { "name": "meta", "type": "Record<string, unknown>", "required": false, "description": "Persistent metadata for all entries." }
+      ],
+      "returns": { "description": "Configured ILogger.", "shape": "ILogger" },
+      "example": { "input": "const logger = LoggerFactory.getInstance().createLogger('UserService');", "output": "ILogger" }
+    },
+    {
+      "id": "StateManager_constructor",
+      "name": "new StateManager(initialState, reducer)",
+      "category": "state",
+      "requiresWrites": false,
+      "summary": "Create a typed state store.",
+      "description": "Deep-clones initialState for safe reset later. The reducer is a pure function (state, action) => state.",
+      "inputs": [
+        { "name": "initialState", "type": "TState", "required": true, "description": "Starting state — deep cloned on construction." },
+        { "name": "reducer", "type": "StateReducer<TState>", "required": true, "description": "Pure reducer function." }
+      ],
+      "returns": { "description": "StateManager instance.", "shape": "StateManager<TState>" },
+      "example": { "input": "const store = new StateManager(\n  { count: 0 },\n  (state, action) => action.type === 'increment' ? { count: state.count + 1 } : state\n);", "output": "StateManager<{ count: number }>" }
+    },
+    {
+      "id": "StateManager_dispatch",
+      "name": "store.dispatch(action)",
+      "category": "state",
+      "requiresWrites": true,
+      "summary": "Dispatch an action to the reducer.",
+      "description": "Runs the action through any registered middleware, then calls the reducer. When the reducer returns a new reference, the state is updated and subscribers are notified. Adds the change to history.",
+      "inputs": [
+        { "name": "action", "type": "IStateAction", "required": true, "description": "{ type: string, payload?: unknown, meta?: Record<string, unknown> }" }
+      ],
+      "returns": { "description": "void", "shape": "void" },
+      "example": { "input": "store.dispatch({ type: 'increment' });", "output": "void" }
+    },
+    {
+      "id": "StateManager_subscribe",
+      "name": "store.subscribe(subscriber)",
+      "category": "state",
+      "requiresWrites": false,
+      "summary": "Subscribe to state changes.",
+      "description": "The subscriber receives the new and previous state after every dispatch that produces a state change.",
+      "inputs": [
+        { "name": "subscriber", "type": "StateSubscriber<TState>", "required": true, "description": "(state, previousState) => void" }
+      ],
+      "returns": { "description": "Unsubscribe function.", "shape": "() => void" },
+      "example": { "input": "const off = store.subscribe((state) => console.log(state.count));", "output": "() => void" }
+    },
+    {
+      "id": "StateManager_select",
+      "name": "store.select(selector)",
+      "category": "state",
+      "requiresWrites": false,
+      "summary": "Derive a value from state using a selector function.",
+      "description": "Runs the selector synchronously against the current state.",
+      "inputs": [
+        { "name": "selector", "type": "StateSelector<TState, TResult>", "required": true, "description": "(state: TState) => TResult" }
+      ],
+      "returns": { "description": "The derived value.", "shape": "TResult" },
+      "example": { "input": "const count = store.select(s => s.count);", "output": "number" }
+    },
+    {
+      "id": "StateManager_undo_redo",
+      "name": "store.undo() / store.redo()",
+      "category": "state",
+      "requiresWrites": true,
+      "summary": "Time-travel through state history.",
+      "description": "undo() moves back one step; redo() moves forward. Use canUndo() / canRedo() to check availability. History depth defaults to 100 entries — configure with setMaxHistory().",
+      "inputs": [],
+      "returns": { "description": "void — throws if no history available.", "shape": "void" },
+      "example": { "input": "if (store.canUndo()) store.undo();", "output": "void" }
+    },
+    {
+      "id": "StateManager_createSlice",
+      "name": "store.createSlice(path, initialState, reducers)",
+      "category": "state",
+      "requiresWrites": false,
+      "summary": "Create a scoped slice of the state tree.",
+      "description": "The slice binds to a dot-notation path in the state object and generates typed action creators automatically. Changes through the slice propagate through the root store's reducer and history.",
+      "inputs": [
+        { "name": "path", "type": "string", "required": true, "description": "Dot-notation path e.g. 'ui.sidebar'." },
+        { "name": "initialState", "type": "TSlice", "required": true, "description": "Initial value for this slice." },
+        { "name": "reducers", "type": "Record<string, (state: TSlice, action: IStateAction) => TSlice>", "required": true, "description": "Named reducer handlers." }
+      ],
+      "returns": { "description": "A slice with getState, dispatch, subscribe, select, and actions.", "shape": "IStateSlice<TSlice>" },
+      "example": { "input": "const counterSlice = store.createSlice('counter', { count: 0 }, {\n  increment: (s) => ({ count: s.count + 1 })\n});\ncounterSlice.actions.increment(); // returns IStateAction", "output": "IStateSlice<{ count: number }>" }
+    },
+    {
+      "id": "StateMiddlewares_logger",
+      "name": "StateMiddlewares.logger(logger?)",
+      "category": "state",
+      "requiresWrites": false,
+      "summary": "Built-in logging middleware.",
+      "description": "Logs action type, payload, and processing duration via the provided ILogger (or falls back to silent if none). Add to the store with store.addMiddleware().",
+      "inputs": [
+        { "name": "logger", "type": "ILogger", "required": false, "description": "Optional logger instance." }
+      ],
+      "returns": { "description": "StateMiddleware to pass to addMiddleware().", "shape": "StateMiddleware<TState>" },
+      "example": { "input": "store.addMiddleware(StateMiddlewares.logger(myLogger));", "output": "StateMiddleware" }
+    },
+    {
+      "id": "StateHelpers_combineReducers",
+      "name": "StateHelpers.combineReducers(reducers)",
+      "category": "state",
+      "requiresWrites": false,
+      "summary": "Combine multiple slice reducers into one root reducer.",
+      "description": "Maps each key of the state type to its own reducer function. Only keys whose state changed are replaced — unchanged slices preserve reference equality.",
+      "inputs": [
+        { "name": "reducers", "type": "Record<keyof TState, StateReducer<TState[keyof TState]>>", "required": true, "description": "Keyed reducer map." }
+      ],
+      "returns": { "description": "Combined root reducer.", "shape": "StateReducer<TState>" },
+      "example": { "input": "const rootReducer = StateHelpers.combineReducers({ users: usersReducer, posts: postsReducer });", "output": "StateReducer<AppState>" }
+    },
+    {
+      "id": "InMemoryRepository",
+      "name": "new InMemoryRepository<TEntity>()",
+      "category": "persistence",
+      "requiresWrites": false,
+      "summary": "In-memory IRepository implementation.",
+      "description": "Default persistence fallback with no external dependencies. Entities are stored in a Map and returned as shallow copies. Suitable for testing, prototyping, or non-persistent use cases.",
+      "inputs": [],
+      "returns": { "description": "InMemoryRepository instance.", "shape": "InMemoryRepository<TEntity>" },
+      "example": { "input": "const repo = new InMemoryRepository<User>();\nawait repo.create(user);", "output": "InMemoryRepository" }
+    },
+    {
+      "id": "IRepository_methods",
+      "name": "repo.create / save / findById / findMany / update / delete / exists / count",
+      "category": "persistence",
+      "requiresWrites": true,
+      "summary": "Full CRUD repository interface.",
+      "description": "Implement IRepository<TEntity> to swap in PostgreSQL, MongoDB, SQLite, or any other backend. create() persists and returns a copy; save() upserts silently. findMany() accepts a plain object for equality filtering. exists() and count() avoid full entity hydration.",
+      "inputs": [
+        { "name": "entity / id / query / updates", "type": "TEntity | string | Record<string, unknown> | Partial<TEntity>", "required": true, "description": "Varies by method." }
+      ],
+      "returns": { "description": "Varies: TEntity, boolean, number, or null.", "shape": "Promise<TEntity | null | boolean | number>" },
+      "example": { "input": "await repo.save(user);\nconst found = await repo.findById('user_123');\nconst all = await repo.findMany({ role: 'admin' });\nconst n = await repo.count({ role: 'admin' });", "output": "varies" }
+    },
+    {
+      "id": "ConfigManager_methods",
+      "name": "ConfigManager: get / set / has / addProvider / initialize / reload",
+      "category": "config",
+      "requiresWrites": false,
+      "summary": "Multi-provider configuration manager.",
+      "description": "Composes EnvironmentConfigProvider, JsonConfigProvider, RuntimeConfigProvider, or custom IConfigProvider implementations. Last provider added has highest priority for get(). Dot-notation keys support nested access (e.g. 'server.port'). Call initialize() after all providers are added, then reload() to re-read them.",
+      "inputs": [
+        { "name": "key", "type": "string", "required": true, "description": "Config key, supports dot notation." },
+        { "name": "defaultValue", "type": "T", "required": false, "description": "Fallback when key is missing." }
+      ],
+      "returns": { "description": "Typed config value or default.", "shape": "T" },
+      "example": { "input": "const manager = new ConfigManager();\nmanager.addProvider(new EnvironmentConfigProvider());\nmanager.addProvider(new JsonConfigProvider({ server: { port: 3000 } }));\nawait manager.initialize();\nconst port = manager.get<number>('server.port', 8080);", "output": "3000" }
+    },
+    {
+      "id": "ConfigValidator_validate",
+      "name": "ConfigValidator.validate(config, schema)",
+      "category": "config",
+      "requiresWrites": false,
+      "summary": "Validate a config object against a schema.",
+      "description": "Checks required fields, type correctness, and custom validator functions. Returns { isValid, errors[] }. Pair with applyDefaults() to fill in missing optional fields before validation.",
+      "inputs": [
+        { "name": "config", "type": "Record<string, unknown>", "required": true, "description": "Configuration to validate." },
+        { "name": "schema", "type": "IConfigSchema", "required": true, "description": "Schema definition with type, required, default, validate." }
+      ],
+      "returns": { "description": "Validation result.", "shape": "{ isValid: boolean; errors: string[] }" },
+      "example": { "input": "const schema: IConfigSchema = {\n  port: { type: 'number', required: true },\n  debug: { type: 'boolean', default: false }\n};\nconst withDefaults = ConfigValidator.applyDefaults(config, schema);\nconst { isValid, errors } = ConfigValidator.validate(withDefaults, schema);", "output": "{ isValid: true, errors: [] }" }
+    },
+    {
+      "id": "SDKError",
+      "name": "SDKError / ValidationError / NotFoundError / ConfigurationError",
+      "category": "types",
+      "requiresWrites": false,
+      "summary": "Typed error hierarchy for SDK-level failures.",
+      "description": "SDKError extends Error and adds a code string and optional service name. Subclasses: ValidationError (code: VALIDATION_ERROR), NotFoundError (code: NOT_FOUND), ConfigurationError (code: CONFIGURATION_ERROR). Catch these to distinguish SDK faults from unexpected runtime errors.",
+      "inputs": [
+        { "name": "message", "type": "string", "required": true, "description": "Human-readable error description." },
+        { "name": "code", "type": "string", "required": true, "description": "Machine-readable error code (set automatically by subclasses)." },
+        { "name": "service", "type": "string", "required": false, "description": "Originating service name." }
+      ],
+      "returns": { "description": "Error instance.", "shape": "SDKError" },
+      "example": { "input": "throw new ValidationError('Email is required', 'UserService');\n\ntry { ... } catch (e) {\n  if (e instanceof NotFoundError) { res.status(404); }\n}", "output": "SDKError subclass" }
+    },
+    {
+      "id": "IEngineConfig",
+      "name": "IEngineConfig",
+      "category": "types",
+      "requiresWrites": false,
+      "summary": "Engine configuration shape.",
+      "description": "Passed to BaseEngine's constructor. name and version are required. debug = true enables verbose EventEmitter logging. services is an optional array of IService instances to register at construction.",
+      "inputs": [
+        { "name": "name", "type": "string", "required": true, "description": "Engine/SDK name." },
+        { "name": "version", "type": "string", "required": true, "description": "Semantic version string." },
+        { "name": "debug", "type": "boolean", "required": false, "description": "Enable debug logging." },
+        { "name": "services", "type": "IService[]", "required": false, "description": "Services to register on construction." }
+      ],
+      "returns": { "description": "Interface.", "shape": "IEngineConfig" },
+      "example": { "input": "const config: IEngineConfig = {\n  name: 'MySDK',\n  version: '1.0.0',\n  debug: true,\n  services: [new UserService()]\n};", "output": "IEngineConfig" }
+    }
+  ],
+  "audiences": [
+    {
+      "id": "developer",
+      "label": "Developer",
+      "sections": [
+        {
+          "id": "overview",
+          "title": "Overview",
+          "pages": [
+            {
+              "id": "what-is-this",
+              "title": "What is the Generic SDK Framework?",
+              "groups": [
+                {
+                  "title": "Framework overview",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "The Generic SDK Framework is a TypeScript scaffold for building domain-specific SDKs. It provides the architectural patterns, lifecycle management, and cross-cutting concerns you always rebuild from scratch — letting you focus on your domain logic."
+                    },
+                    {
+                      "type": "text",
+                      "content": "**What it includes:**\n- **Entity-Service-Engine** architecture pattern\n- **EventEmitter** for decoupled pub/sub communication\n- **CRUDService** generic base with query/sort/paginate\n- **ServiceContainer** with constructor injection and scoped lifetimes\n- **PluginManager** with dependency ordering and lifecycle hooks\n- **Logger** with pluggable transports and child loggers\n- **StateManager** with Redux-style dispatch, middleware, and time-travel\n- **Repository** abstractions with an in-memory default\n- **ConfigManager** with multiple providers and dot-notation access\n\nAll modules are independent — use only what you need."
+                    }
+                  ]
+                },
+                {
+                  "title": "Architecture layers",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "```\n┌───────────────────────────────┐\n│          BaseEngine           │  ← Public facade, orchestrates services\n│       (your SDK class)        │\n└───────────────┬───────────────┘\n                │ registers / resolves\n┌───────────────▼───────────────┐\n│          BaseService          │  ← Business logic, emits events\n│    (UserService, etc.)        │\n└───────────────┬───────────────┘\n                │ operates on\n┌───────────────▼───────────────┐\n│          BaseEntity           │  ← Pure domain data + behavior\n│       (User, Product...)      │\n└───────────────────────────────┘\n```"
+                    },
+                    {
+                      "type": "text",
+                      "content": "The shared **EventEmitter** bus runs horizontally across all layers. Services emit events; other services or UI components subscribe. No direct coupling between layers."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "quickstart",
+          "title": "Quick Start",
+          "pages": [
+            {
+              "id": "build-an-sdk",
+              "title": "Build your first SDK in 4 steps",
+              "groups": [
+                {
+                  "title": "1. Define your domain entity",
+                  "blocks": [
+                    {
+                      "type": "code",
+                      "content": "import { BaseEntity } from './src/entities/BaseEntity.js';\n\nexport class User extends BaseEntity {\n  constructor(\n    public name: string,\n    public email: string,\n    id?: string\n  ) {\n    super(id);\n  }\n\n  clone(updates?: Partial<User>): User {\n    return Object.assign(new User(this.name, this.email, this.id), updates);\n  }\n\n  validate(): boolean {\n    return super.validate() &&\n           this.email.includes('@') &&\n           this.name.length > 0;\n  }\n}"
+                    }
+                  ]
+                },
+                {
+                  "title": "2. Write your service",
+                  "blocks": [
+                    {
+                      "type": "code",
+                      "content": "import { BaseService } from './src/core/BaseService.js';\nimport { ValidationError } from './src/types/index.js';\n\nexport class UserService extends BaseService {\n  private users: Map<string, User> = new Map();\n\n  constructor() { super('UserService'); }\n\n  async createUser(name: string, email: string): Promise<User> {\n    this.validateReady();\n    const user = new User(name, email);\n    if (!user.validate()) throw new ValidationError('Invalid user data');\n    this.users.set(user.id, user);\n    await this.emitEvent('user:created', { user: user.toJSON() });\n    return user;\n  }\n\n  async getUser(id: string): Promise<User | undefined> {\n    this.validateReady();\n    return this.users.get(id);\n  }\n}"
+                    }
+                  ]
+                },
+                {
+                  "title": "3. Create your engine",
+                  "blocks": [
+                    {
+                      "type": "code",
+                      "content": "import { BaseEngine } from './src/core/BaseEngine.js';\n\nexport class MySDK extends BaseEngine {\n  constructor() {\n    super({ name: 'My SDK', version: '1.0.0' });\n    this.registerService(new UserService());\n  }\n\n  protected async onStart(): Promise<void> {\n    console.log('SDK ready');\n  }\n\n  async createUser(name: string, email: string) {\n    return this.getServiceByType(UserService)!.createUser(name, email);\n  }\n}"
+                    }
+                  ]
+                },
+                {
+                  "title": "4. Use it",
+                  "blocks": [
+                    {
+                      "type": "code",
+                      "content": "// Subscribe before start so no events are missed\nconst sdk = new MySDK();\nsdk.getEventEmitter().on('user:created', (e) => {\n  console.log('New user:', e.data.user);\n});\n\nawait sdk.start();\n\nconst user = await sdk.createUser('Alice', 'alice@example.com');\nconsole.log(user.id, user.validate()); // user_..._abc, true\n\nawait sdk.stop();"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "crud-guide",
+          "title": "CRUDService",
+          "pages": [
+            {
+              "id": "crud-usage",
+              "title": "Generic CRUD with CRUDService",
+              "groups": [
+                {
+                  "title": "Extending CRUDService",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "CRUDService<TEntity, TCreateData, TUpdateData, TQuery> is a generic base that handles create, findById, findMany, update, and delete. The only method you must implement is `buildEntity()`. Everything else has sensible defaults you can override."
+                    },
+                    {
+                      "type": "code",
+                      "content": "import { CRUDService } from './src/services/CRUDService.js';\n\ntype UserQuery = { status?: string; role?: string };\n\nexport class UserService extends CRUDService<User, CreateUserData, UpdateUserData, UserQuery> {\n  constructor() { super('UserService'); }\n\n  protected buildEntity(data: CreateUserData): User {\n    return new User(data.name, data.email);\n  }\n\n  // Optional: override to filter by query fields\n  protected async applyQuery(entities: User[], query: UserQuery): Promise<User[]> {\n    return entities.filter(u =>\n      (!query.status || u.status === query.status) &&\n      (!query.role   || u.role   === query.role)\n    );\n  }\n}"
+                    },
+                    {
+                      "type": "text",
+                      "content": "Events emitted automatically:\n- `entity:created` — after create()\n- `entity:updated` — after update()\n- `entity:deleted` — after delete()"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "di-guide",
+          "title": "Dependency Injection",
+          "pages": [
+            {
+              "id": "di-usage",
+              "title": "ServiceContainer & decorators",
+              "groups": [
+                {
+                  "title": "Constructor injection with decorators",
+                  "blocks": [
+                    {
+                      "type": "code",
+                      "content": "import { ServiceContainer, Injectable, Inject, SERVICE_TOKENS } from './src/di/index.js';\n\n@Injectable('UserService')\nclass UserService {\n  constructor(\n    @Inject(SERVICE_TOKENS.Logger) private logger: ILogger\n  ) {}\n\n  createUser(name: string) {\n    this.logger.info('Creating user', { name });\n  }\n}\n\nconst container = new ServiceContainer();\ncontainer.register(SERVICE_TOKENS.Logger, (c) => createLogger());\ncontainer.register('UserService', UserService);\n\nconst svc = container.resolve<UserService>('UserService');"
+                    }
+                  ]
+                },
+                {
+                  "title": "Lifetimes",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "- **singleton** (default) — one instance per container, shared by all resolvers.\n- **scoped** — one instance per scope. Create scopes with `container.createScope()`. Useful for per-request isolation.\n- **transient** — new instance every time resolve() is called.\n\nAlways call `container.dispose()` when done to clean up instances that implement `dispose()`."
+                    }
+                  ]
+                },
+                {
+                  "title": "Built-in SERVICE_TOKENS",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "Ready-made symbols to avoid string typos:\n- `SERVICE_TOKENS.Logger`\n- `SERVICE_TOKENS.ConfigManager`\n- `SERVICE_TOKENS.Repository`\n- `SERVICE_TOKENS.EventEmitter`\n- `SERVICE_TOKENS.HttpClient`\n- `SERVICE_TOKENS.Database`"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "plugins-guide",
+          "title": "Plugin System",
+          "pages": [
+            {
+              "id": "plugin-usage",
+              "title": "Building and registering plugins",
+              "groups": [
+                {
+                  "title": "Minimal plugin",
+                  "blocks": [
+                    {
+                      "type": "code",
+                      "content": "import { IPlugin, IPluginContext, IPluginMetadata } from './src/plugins/index.js';\n\nexport class AnalyticsPlugin implements IPlugin {\n  readonly metadata: IPluginMetadata = {\n    name: 'analytics',\n    version: '1.0.0',\n    dependencies: ['logging']\n  };\n\n  async initialize(context: IPluginContext): Promise<void> {\n    context.log.info('Analytics initialised');\n  }\n\n  async start(context: IPluginContext): Promise<void> {\n    context.emit('tracking:started', { timestamp: Date.now() });\n  }\n\n  async stop(): Promise<void> {\n    // flush pending events\n  }\n\n  hooks = {\n    'before:configure': async (config: Record<string,unknown>) => {\n      config.analyticsEnabled = true;\n    }\n  };\n}"
+                    }
+                  ]
+                },
+                {
+                  "title": "Plugin lifecycle",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "A plugin progresses through these states after `manager.start()` is called:\n\n1. **Registered** → `before:initialize` hook → `initialize(context)` → **Initialized**\n2. → `before:configure` hook → `configure(config)` → **Configured**\n3. → `before:start` hook → `start(context)` → **Started**\n\nOn `manager.stop()`: `before:stop` → `stop()` → **Stopped**\n\nOn `manager.dispose()`: all stop, then `destroy()` on each."
+                    }
+                  ]
+                },
+                {
+                  "title": "Dependency ordering",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "Set `metadata.dependencies` to an array of plugin names. The PluginManager performs a topological sort so dependencies are always started before dependents and stopped after. Circular dependencies throw an error at registration time."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "logging-guide",
+          "title": "Logging",
+          "pages": [
+            {
+              "id": "logging-usage",
+              "title": "Structured logging with Logger",
+              "groups": [
+                {
+                  "title": "Setup",
+                  "blocks": [
+                    {
+                      "type": "code",
+                      "content": "import { LoggerFactory, ConsoleTransport, JsonFormatter } from './src/logging/index.js';\n\nLoggerFactory.getInstance().configure({\n  level: 'debug',\n  transports: [new ConsoleTransport(new JsonFormatter())]\n});\n\nconst logger = LoggerFactory.getInstance().createLogger('UserService');\nlogger.info('Service ready', { version: '1.0.0' });\nlogger.error('Save failed', new Error('disk full'));"
+                    }
+                  ]
+                },
+                {
+                  "title": "Child loggers",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "Use `logger.child(context, persistentMeta)` to create a derived logger that prepends the context and includes extra metadata on every entry:\n\n```typescript\nconst reqLogger = logger.child('request', { requestId: req.id });\nreqLogger.info('Processing'); // logs context: 'UserService:request'\n```"
+                    }
+                  ]
+                },
+                {
+                  "title": "Custom transports",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "Implement `ILogTransport` to send logs anywhere:\n\n```typescript\nclass SlackTransport implements ILogTransport {\n  name = 'Slack';\n  async write(entry: ILogEntry) {\n    if (entry.level === 'error') await postToSlack(entry.message);\n  }\n}\n```"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "state-guide",
+          "title": "State Management",
+          "pages": [
+            {
+              "id": "state-usage",
+              "title": "Redux-style state with StateManager",
+              "groups": [
+                {
+                  "title": "Creating a store",
+                  "blocks": [
+                    {
+                      "type": "code",
+                      "content": "import { StateManager, StateHelpers, StateMiddlewares } from './src/state/index.js';\n\ntype AppState = { users: User[]; loading: boolean };\n\nconst reducer = StateHelpers.createReducer<AppState>(\n  { users: [], loading: false },\n  {\n    'users/setLoading': (s, a) => ({ ...s, loading: a.payload as boolean }),\n    'users/add':        (s, a) => ({ ...s, users: [...s.users, a.payload as User] })\n  }\n);\n\nconst store = new StateManager<AppState>({ users: [], loading: false }, reducer);\nstore.addMiddleware(StateMiddlewares.logger(myLogger));\n\nstore.subscribe((state) => render(state));\n\nstore.dispatch({ type: 'users/setLoading', payload: true });"
+                    }
+                  ]
+                },
+                {
+                  "title": "Slices",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "Use `store.createSlice()` to bind reducers to a sub-path of the state tree:\n\n```typescript\nconst usersSlice = store.createSlice('users', [], {\n  add: (users, action) => [...users, action.payload as User]\n});\n\n// Generated action creator\nstore.dispatch(usersSlice.actions.add(newUser));\n```"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "api-reference",
+          "title": "API Reference",
+          "pages": [
+            {
+              "id": "api-engine",
+              "title": "BaseEngine",
+              "toolIds": ["BaseEngine_constructor", "BaseEngine_start", "BaseEngine_stop", "BaseEngine_registerService", "BaseEngine_getService", "BaseEngine_getServiceByType", "BaseEngine_resolveService", "BaseEngine_getEventEmitter", "BaseEngine_getConfig", "BaseEngine_getState", "BaseEngine_isEngineRunning", "BaseEngine_onStart", "BaseEngine_onStop"]
+            },
+            {
+              "id": "api-service",
+              "title": "BaseService",
+              "toolIds": ["BaseService_constructor", "BaseService_initialize", "BaseService_cleanup", "BaseService_isReady", "BaseService_emitEvent", "BaseService_validateReady", "BaseService_onInitialize", "BaseService_onCleanup"]
+            },
+            {
+              "id": "api-entity",
+              "title": "BaseEntity",
+              "toolIds": ["BaseEntity_constructor", "BaseEntity_validate", "BaseEntity_toJSON", "BaseEntity_fromJSON", "BaseEntity_clone"]
+            },
+            {
+              "id": "api-events",
+              "title": "EventEmitter",
+              "toolIds": ["EventEmitter_on", "EventEmitter_once", "EventEmitter_off", "EventEmitter_emit", "EventEmitter_removeAllListeners", "EventEmitter_listenerCount"]
+            },
+            {
+              "id": "api-crud",
+              "title": "CRUDService",
+              "toolIds": ["CRUDService_create", "CRUDService_findById", "CRUDService_findMany", "CRUDService_update", "CRUDService_delete", "CRUDService_buildEntity"]
+            },
+            {
+              "id": "api-di",
+              "title": "Dependency Injection",
+              "toolIds": ["ServiceContainer_register", "ServiceContainer_registerInstance", "ServiceContainer_resolve", "ServiceContainer_resolveAsync", "ServiceContainer_has", "ServiceContainer_createScope", "ServiceContainer_dispose", "Injectable_decorator", "Inject_decorator"]
+            },
+            {
+              "id": "api-plugins",
+              "title": "Plugin System",
+              "toolIds": ["PluginManager_register", "PluginManager_registerFromModule", "PluginManager_unregister", "PluginManager_start", "PluginManager_stop", "PluginManager_executeHook", "PluginManager_dispose", "Plugin_decorator", "PluginHelpers_createSimplePlugin"]
+            },
+            {
+              "id": "api-logging",
+              "title": "Logging",
+              "toolIds": ["Logger_methods", "Logger_child", "Logger_addTransport", "Logger_setMinLevel", "LoggerFactory_getInstance", "LoggerFactory_configure", "LoggerFactory_createLogger"]
+            },
+            {
+              "id": "api-state",
+              "title": "State Management",
+              "toolIds": ["StateManager_constructor", "StateManager_dispatch", "StateManager_subscribe", "StateManager_select", "StateManager_undo_redo", "StateManager_createSlice", "StateMiddlewares_logger", "StateHelpers_combineReducers"]
+            },
+            {
+              "id": "api-persistence",
+              "title": "Persistence",
+              "toolIds": ["InMemoryRepository", "IRepository_methods"]
+            },
+            {
+              "id": "api-config",
+              "title": "Configuration",
+              "toolIds": ["ConfigManager_methods", "ConfigValidator_validate"]
+            },
+            {
+              "id": "api-types",
+              "title": "Types & Errors",
+              "toolIds": ["SDKError", "IEngineConfig"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "business",
+      "label": "Overview",
+      "sections": [
+        {
+          "id": "business-overview",
+          "title": "What does this framework do?",
+          "pages": [
+            {
+              "id": "business-intro",
+              "title": "Summary",
+              "groups": [
+                {
+                  "title": "Purpose",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "The Generic SDK Framework is a reusable TypeScript foundation for building software development kits. Instead of rebuilding the same architectural scaffolding for every project, teams extend the framework's base classes and focus on writing their domain logic."
+                    },
+                    {
+                      "type": "text",
+                      "content": "**Problems it solves:**\n- Eliminates boilerplate for service lifecycle, events, logging, and state\n- Provides consistent patterns across multiple SDK projects in an organisation\n- Makes services independently testable — no UI dependencies\n- Enables any frontend framework (React, Vue, plain JS) to consume the same SDK"
+                    }
+                  ]
+                },
+                {
+                  "title": "What ships with the framework",
+                  "blocks": [
+                    {
+                      "type": "text",
+                      "content": "| Module | What it provides |\n|---|---|\n| BaseEngine | Central coordinator — starts, stops, and wires services |\n| BaseService | Lifecycle management and event emission for every service |\n| BaseEntity | Auto-ID, timestamps, serialization for domain objects |\n| CRUDService | Reusable create / read / update / delete with filtering |\n| EventEmitter | Pub/sub bus so components react to changes without polling |\n| ServiceContainer | Automatic dependency injection with singletons and scopes |\n| PluginManager | Add/remove features at runtime without changing core code |\n| Logger | Structured, leveled logging that routes to any destination |\n| StateManager | Centralized state with undo/redo and middleware support |\n| Repository | Storage abstraction — swap in-memory for any real database |"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
