@@ -3,7 +3,7 @@
     "title": "Generic SDK Framework",
     "description": "A domain-agnostic TypeScript framework for building SDKs with Entity-Service-Engine architecture, DI, event-driven communication, plugins, logging, state management, and persistence.",
     "version": "1.0.0",
-    "repo": "https://github.com/Wajkie/gamestuff"
+    "repo": "https://github.com/Wajkie/generic-sdk-framework"
   },
   "tools": [
     {
